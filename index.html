@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Office QR Generator</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <style>
+    * { box-sizing: border-box; } /* Fixes the box sizing issue */
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f4f6f8; margin: 0; padding: 20px; }
+    
+    .container {
+      max-width: 900px;
+      margin: auto;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    .card {
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 8px 18px rgba(0,0,0,0.08);
+      width: 100%;
+    }
+
+    h2 { margin: 0 0 15px 0; font-size: 1.2rem; }
+    .field { margin-bottom: 12px; width: 100%; }
+    label { display: block; font-size: 12px; font-weight: 600; margin-bottom: 5px; color: #444; }
+
+    input, textarea {
+      width: 100%; /* Perfectly aligned left and right */
+      padding: 12px;
+      border-radius: 8px;
+      border: 1px solid #ccc;
+      font-size: 14px;
+      display: block;
+      background: #fff;
+    }
+
+    textarea { height: 80px; resize: none; }
+
+    button {
+      margin-top: 10px;
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 8px;
+      background: #000;
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button.secondary { background: #444; }
+    button.ghost { background: #eee; color: #333; }
+
+    #qrcode {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      margin: 10px 0 20px;
+      background: #fff;
+      border: 1px solid #eee;
+      border-radius: 8px;
+      min-height: 280px;
+      padding: 20px;
+    }
+
+    #qrcode canvas { max-width: 100%; height: auto !important; }
+
+    .history-item {
+      border: 1px solid #eee;
+      padding: 10px;
+      border-radius: 8px;
+      margin-bottom: 8px;
+      cursor: pointer;
+      font-size: 13px;
+    }
+
+    @media (max-width: 768px) {
+      .container { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <div class="card">
+    <h2>Office ID Information</h2>
+    <div class="field"><label>Full Name</label><input type="text" id="name"></div>
+    <div class="field"><label>Employee ID</label><input type="text" id="empid"></div>
+    <div class="field"><label>Department</label><input type="text" id="dept"></div>
+    <div class="field"><label>Phone Number</label><input type="text" id="phone"></div>
+    <div class="field"><label>Other Info</label><textarea id="other"></textarea></div>
+    
+    <button onclick="generateQR()">Generate Note QR</button>
+    <button class="secondary" onclick="downloadPNG()">Download PNG</button>
+    <button class="ghost" onclick="clearInput()">Clear Fields</button>
+  </div>
+
+  <div class="card">
+    <h2>QR Preview</h2>
+    <div id="qrcode">
+      <span style="color: #999;">Ready...</span>
+    </div>
+    <hr style="border:0; border-top:1px solid #eee; margin: 20px 0;">
+    <h3>Recent History</h3>
+    <div id="history"></div>
+  </div>
+</div>
+
+<script>
+  const fields = ['name', 'empid', 'dept', 'phone', 'other'];
+  const qrDiv = document.getElementById('qrcode');
+  const historyDiv = document.getElementById('history');
+
+  let history = JSON.parse(localStorage.getItem('qrHistory')) || [];
+  let lastCanvas = null;
+
+  function generateQR(dataObj = null) {
+    if (dataObj) {
+      fields.forEach(f => document.getElementById(f).value = dataObj[f] || '');
+    }
+
+    const vals = {};
+    fields.forEach(f => vals[f] = document.getElementById(f).value.trim());
+
+    if (!vals.name || !vals.empid) {
+      alert('Name and ID are required');
+      return;
+    }
+
+    /** * THE KEY FIX: 
+     * We use "MEMORY:" or "MEMO:" format. 
+     * This tells Android and iPhone scanners to open the "Text/Note" view.
+     */
+    const memoData = `MEMORY:OFFICE RECORD;
+NAME:${vals.name};
+ID:${vals.empid};
+DEPT:${vals.dept || 'None'};
+TEL:${vals.phone || 'None'};
+NOTE:${vals.other || 'None'};`;
+
+    qrDiv.innerHTML = '';
+    const tempDiv = document.createElement('div');
+
+    new QRCode(tempDiv, {
+      text: memoData,
+      width: 500,
+      height: 500,
+      correctLevel: QRCode.CorrectLevel.M
+    });
+
+    setTimeout(() => {
+      lastCanvas = tempDiv.querySelector('canvas');
+      const preview = document.createElement('canvas');
+      preview.width = 240;
+      preview.height = 240;
+      preview.getContext('2d').drawImage(lastCanvas, 0, 0, 240, 240);
+      qrDiv.innerHTML = '';
+      qrDiv.appendChild(preview);
+
+      if (!dataObj) {
+        history.unshift({ ...vals, time: new Date().toLocaleString() });
+        if(history.length > 5) history.pop();
+        localStorage.setItem('qrHistory', JSON.stringify(history));
+        renderHistory();
+      }
+    }, 50);
+  }
+
+  function downloadPNG() {
+    if (!lastCanvas) return alert('Generate a QR first');
+    const link = document.createElement('a');
+    link.href = lastCanvas.toDataURL('image/png');
+    link.download = `QR_${document.getElementById('empid').value || 'ID'}.png`;
+    link.click();
+  }
+
+  function clearInput() {
+    fields.forEach(f => document.getElementById(f).value = '');
+    qrDiv.innerHTML = '<span style="color: #999;">Ready...</span>';
+    lastCanvas = null;
+  }
+
+  function renderHistory() {
+    historyDiv.innerHTML = '';
+    history.forEach(h => {
+      const div = document.createElement('div');
+      div.className = 'history-item';
+      div.innerHTML = `<strong>${h.name}</strong><br><small>${h.time}</small>`;
+      div.onclick = () => generateQR(h);
+      historyDiv.appendChild(div);
+    });
+  }
+
+  renderHistory();
+</script>
+
+</body>
+</html>
